@@ -12,10 +12,11 @@ import {
   lockMarketGroup3BodySchema,
 } from '../schemas/marketGroup3.schemas';
 import { validateQuery, validateParams, validateBody } from '../api/middleware/validate';
-import { requireAdminJwt } from '../middleware/requireAdminJwt.middleware';
+import { requireAdmin } from '../middleware/admin.middleware';
 import { rateLimit } from '../middleware/rate-limit.middleware';
 import { AppError } from '../utils/AppError';
 import { pool } from '../config/db';
+import { invalidateMarketListCache } from '../services/MarketService';
 
 const router = Router();
 
@@ -224,7 +225,7 @@ router.get(
 router.post(
   '/',
   createMarketLimiter,
-  requireAdminJwt,
+  requireAdmin,
   validateBody(createMarketGroup3BodySchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -253,6 +254,8 @@ router.post(
           body.lock_before_secs,
         ]
       );
+
+      await invalidateMarketListCache();
 
       res.status(201).json({
         success: true,
@@ -291,7 +294,7 @@ router.post(
  */
 router.patch(
   '/:id/lock',
-  requireAdminJwt,
+  requireAdmin,
   validateParams(lockMarketGroup3ParamsSchema),
   validateBody(lockMarketGroup3BodySchema),
   async (req: Request, res: Response, next: NextFunction) => {
@@ -312,6 +315,8 @@ router.patch(
         `UPDATE markets SET status = 'locked', updated_at = NOW() WHERE market_id = $1 RETURNING *`,
         [id]
       );
+
+      await invalidateMarketListCache();
 
       res.status(200).json({
         success: true,

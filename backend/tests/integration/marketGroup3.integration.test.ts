@@ -3,6 +3,7 @@ import express from 'express';
 import jwt from 'jsonwebtoken';
 import marketGroup3Router from '../../src/routes/marketGroup3.routes';
 import { errorMiddleware } from '../../src/middleware/error.middleware';
+import { invalidateTag, CACHE_TAGS } from '../../src/services/cache.service';
 
 const app = express();
 app.use(express.json());
@@ -18,6 +19,8 @@ jest.mock('../../src/config/db', () => ({
 
 // Mock Redis cache service and Lua scripts
 jest.mock('../../src/services/cache.service', () => ({
+  invalidateTag: jest.fn().mockResolvedValue(undefined),
+  CACHE_TAGS: { marketLists: 'markets:list' },
   redis: {
     ttl: jest.fn().mockResolvedValue(60),
     ping: jest.fn().mockResolvedValue('PONG'),
@@ -36,10 +39,14 @@ jest.mock('../../src/config/env', () => ({
   }),
 }));
 
+jest.mock('../../src/services/auth.service', () => ({
+  isSessionRevoked: jest.fn().mockResolvedValue(false),
+}));
+
 const { pool } = require('../../src/config/db');
 
 describe('API Module Group 3: Market Discovery & Lifecycle Endpoints', () => {
-  const adminSecret = 'test-admin-secret-key-32-chars-long!';
+  const adminSecret = 'test-secret';
   const validAdminToken = jwt.sign(
     { sub: 'admin-1', role: 'admin', type: 'access' },
     adminSecret,
@@ -77,7 +84,7 @@ describe('API Module Group 3: Market Discovery & Lifecycle Endpoints', () => {
         .query({ status: 'invalid_status' });
 
       expect(res.status).toBe(422);
-      expect(res.body.errors).toBeDefined();
+      expect(res.body.error).toMatchObject({ code: 'VALIDATION_ERROR', details: expect.any(Array) });
     });
 
     it('rejects negative minPool with 422', async () => {
@@ -86,7 +93,7 @@ describe('API Module Group 3: Market Discovery & Lifecycle Endpoints', () => {
         .query({ minPool: -100 });
 
       expect(res.status).toBe(422);
-      expect(res.body.errors).toBeDefined();
+      expect(res.body.error).toMatchObject({ code: 'VALIDATION_ERROR', details: expect.any(Array) });
     });
   });
 
@@ -141,6 +148,7 @@ describe('API Module Group 3: Market Discovery & Lifecycle Endpoints', () => {
       expect(res.status).toBe(201);
       expect(res.body.success).toBe(true);
       expect(res.body.data.market_id).toBe('mkt_new');
+      expect(invalidateTag).toHaveBeenCalledWith(CACHE_TAGS.marketLists);
     });
 
     it('rejects request without admin authorization token with 401', async () => {
@@ -158,7 +166,7 @@ describe('API Module Group 3: Market Discovery & Lifecycle Endpoints', () => {
         .send({ fighter_a: 'Canelo' });
 
       expect(res.status).toBe(422);
-      expect(res.body.errors).toBeDefined();
+      expect(res.body.error).toMatchObject({ code: 'VALIDATION_ERROR', details: expect.any(Array) });
     });
 
     it('rejects fee_bps exceeding 1000 with 422', async () => {
